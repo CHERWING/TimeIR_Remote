@@ -7,7 +7,7 @@ package com.cherwin.miremotecontrol.Standalone.core;
  * {@code deviceId} 唯一解析，后续页面不得自行扫描其他设备的数据。</p>
  */
 public final class DeviceDefinition {
-    /** 小米码库中的设备类型编号。 */
+    /** 内置码库中的设备类型编号。 */
     private final int deviceId;
     /** 当前界面使用的设备名称。 */
     private final String name;

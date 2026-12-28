@@ -92,7 +92,7 @@ public final class AcConfiguration {
     /**
      * 返回指定功能生效后的编码字段。
      *
-     * <p>888888.exts 中的同名数字字段覆盖型号基础 key，其行为与小米遥控器在发送
+     * <p>888888.exts 中的同名数字字段覆盖型号基础 key，其行为与原厂遥控器在发送
      * 扩展功能前合并配置的逻辑一致。</p>
      *
      * @param functionId 本次触发的功能编号

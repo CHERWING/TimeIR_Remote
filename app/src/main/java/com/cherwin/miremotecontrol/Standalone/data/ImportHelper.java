@@ -18,7 +18,7 @@ import org.json.JSONObject;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 导入「小米万能遥控增强」seagull.ir.export v1：按型号匹配目录并导入设备 + 空调排程。 */
+/** 导入「增强模块」seagull.ir.export v1：按型号匹配目录并导入设备 + 空调排程。 */
 public final class ImportHelper {
     private ImportHelper() {}
 

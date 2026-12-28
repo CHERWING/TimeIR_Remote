@@ -23,7 +23,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-/** 导入「小米万能遥控增强」导出的 seagull.ir.export JSON，按型号配对目录并导入设备/空调排程。 */
+/** 导入「增强模块」导出的 seagull.ir.export JSON，按型号配对目录并导入设备/空调排程。 */
 public class ImportActivity extends Activity {
     private static final int REQ_PICK = 7101;
     private LinearLayout box;

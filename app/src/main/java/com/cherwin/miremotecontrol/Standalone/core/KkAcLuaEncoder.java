@@ -83,7 +83,7 @@ public final class KkAcLuaEncoder {
     }
 
     /**
-     * 1004 的 5 个模式块在小米数据里顺序为 [制冷, 制热, 除湿, 送风, 自动]，
+     * 1004 的 5 个模式块在码库数据里顺序为 [制冷, 制热, 除湿, 送风, 自动]，
      * 而 AcState.mode 编号是 [0制冷, 1制热, 2自动, 3送风, 4除湿]。
      */
     private static int modeBlockIndex(String encoded, int mode) {

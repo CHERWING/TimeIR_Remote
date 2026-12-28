@@ -6,7 +6,7 @@
 > 版本 v1.0 草案 · 作者 CHERWIN
 > 应用名：**万能遥控·独立版**（暂定）
 > 包名：`com.cherwin.miremotecontrol.Standalone`
-> 定位：**不依赖 Root / LSPosed / 小米万能遥控 App** 的完整自定义红外遥控器
+> 定位：**不依赖 Root / LSPosed / 万能遥控 App** 的完整自定义红外遥控器
 
 ---
 
@@ -18,8 +18,8 @@
 | 内置完整码库 | 打包 `mi_remote_database` 全量数据（13 类设备 / 1675 品牌 / 7354 型号，约 56MB / 9043 个 JSON） |
 | 用系统红外发射 | 直接 `ConsumerIrManager.transmit(freq, int[] pattern)`（`TRANSMIT_IR` 为 normal 权限） |
 | 选类型→品牌→型号加设备 | 也有搜索、型号详情预览、重复型号提示 |
-| 兼容模块 JSON | 导入「小米万能遥控增强」导出的 `seagull.ir.export` JSON；也能导出同格式给模块导入 |
-| 操作像小米万能遥控 | 首页设备卡片网格、空调大屏面板、TV/机顶盒方向键面板、通用按键面板、长按连发、状态记忆 |
+| 兼容模块 JSON | 导入「增强模块」导出的 `seagull.ir.export` JSON；也能导出同格式给模块导入 |
+| 操作像万能遥控 | 首页设备卡片网格、空调大屏面板、TV/机顶盒方向键面板、通用按键面板、长按连发、状态记忆 |
 | 完整定时/时段 | 与增强模块同等排程：仅一次/每天/工作日/周末/自定义星期、生效日期、时间段跨午夜、跳过下一次、锁屏/Doze/重启后仍执行 |
 | 分享码/二维码匹配（可选） | 解析 `miremote://controller/share?...&si=[vendorId,deviceType,brandId,brandName,matchId]` 定位型号 |
 
@@ -276,7 +276,7 @@ MiRemoteStandalone/
 
 ---
 
-## 7. 遥控操作界面（仿小米万能遥控）
+## 7. 遥控操作界面（仿万能遥控）
 
 ### 7.1 首页
 
@@ -287,7 +287,7 @@ MiRemoteStandalone/
 
 ### 7.2 空调面板（AcPanelView，核心体验）
 
-参照小米万能遥控空调页：
+参照万能遥控空调页：
 
 ```
 ┌────────────────────────────────────────────┐
@@ -467,7 +467,7 @@ AlarmScheduler.scheduleNext() → 单个 AlarmManager.setAlarmClock
 
 ---
 
-## 13. 与「小米万能遥控增强」的关系
+## 13. 与「增强模块」的关系
 
 - 增强模块 = 寄生在官方 App 上的 LSPosed 模块（需要 Root/LSPosed，复用官方码库与 SDK）
 - 独立版 = 完全独立 App（免 Root，内置码库 + 自研编码引擎），功能对齐：

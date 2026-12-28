@@ -17,7 +17,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 将小米固定红外码解密为 Android 可发射的微秒波形。
+ * 将固定红外码解密为 Android 可发射的微秒波形。
  *
  * <p>处理顺序与逆向得到的 Miir 公共固定码路径一致：Base64、AES-256-ECB、
  * 去除尾部 ASCII 空格、GZIP、JSON {@code int[]}。空字节属于 GZIP 校验数据，不能

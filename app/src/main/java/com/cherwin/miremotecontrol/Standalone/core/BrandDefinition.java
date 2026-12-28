@@ -9,7 +9,7 @@ package com.cherwin.miremotecontrol.Standalone.core;
 public final class BrandDefinition {
     /** 所属设备类型编号。 */
     private final int deviceId;
-    /** 小米码库中的品牌编号。 */
+    /** 内置码库中的品牌编号。 */
     private final int brandId;
     /** 当前界面使用的品牌名称。 */
     private final String name;

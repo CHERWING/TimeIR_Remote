@@ -1,0 +1,23 @@
+# 签名文件（切勿入库）
+.keystore/
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+
+# 构建产物
+build/
+*.apk
+*.aab
+*.idsig
+*.zip
+*.class
+*.dex
+
+# 本地配置 / 工具缓存
+local.properties
+.gradle/
+.idea/
+*.iml
+.DS_Store

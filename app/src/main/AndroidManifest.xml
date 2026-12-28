@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.cherwin.miremotecontrol.Standalone">
+
+    <uses-permission android:name="android.permission.TRANSMIT_IR" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 在线升级：查 GitHub Releases + 下载 APK + 调起安装 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:icon="@drawable/ic_launcher"
+        android:allowBackup="false"
+        android:label="时控红外遥控"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Standalone">
+
+        <activity android:name=".ui.MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ui.AddDeviceActivity" android:exported="false" />
+        <activity android:name=".ui.MatchActivity" android:exported="false" />
+        <activity android:name=".ui.RemoteActivity" android:exported="false" />
+        <activity android:name=".ui.ScheduleActivity" android:exported="false"
+            android:theme="@style/Theme.Standalone.Dialog" />
+        <activity android:name=".ui.ImportActivity" android:exported="false" />
+        <activity android:name=".ui.LogActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsActivity" android:exported="false" />
+
+        <receiver android:name=".sched.AlarmReceiver" android:exported="false"
+            android:directBootAware="true" />
+        <receiver android:name=".sched.BootReceiver" android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".sched.IrTxService" android:exported="false"
+            android:directBootAware="true"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="ir_schedule_transmit" />
+        </service>
+        <!-- 更新 APK 文件提供者：自实现 ContentProvider（无 AndroidX FileProvider），
+             只暴露 cacheDir/updates/，靠安装 Intent 的临时授权给系统安装器读取 -->
+        <provider android:name=".update.ApkFileProvider"
+            android:authorities="com.cherwin.miremotecontrol.Standalone.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

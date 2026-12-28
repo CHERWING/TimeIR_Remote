@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Standalone" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#FF3482FF</item>
+        <item name="android:statusBarColor">#FFF5F5F7</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Theme.Standalone.Dialog" parent="@android:style/Theme.Material.Light.Dialog">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">#FF3482FF</item>
+    </style>
+</resources>

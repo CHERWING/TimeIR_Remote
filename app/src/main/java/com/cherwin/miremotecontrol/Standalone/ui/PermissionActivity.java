@@ -163,6 +163,15 @@ public class PermissionActivity extends Activity {
                 }), Miuix.lpMatch());
         box.addView(suggested, Miuix.withTop(this, Miuix.lpMatch(), 6));
 
+        // 无人值守常驻简版提醒（定时列表页插画卡关闭后这里仍可看到）
+        TextView tip = Miuix.text(this,
+                "提醒：无人值守时把手机放在被控设备附近、中间无遮挡，背面朝上放置信号更稳。",
+                12, Miuix.SUB, false);
+        tip.setGravity(Gravity.CENTER);
+        tip.setLineSpacing(0, 1.35f);
+        tip.setPadding(Miuix.dp(this, 12), 0, Miuix.dp(this, 12), 0);
+        box.addView(tip, Miuix.withTop(this, Miuix.lpMatch(), 16));
+
         Miuix.appendPowerBy(box, this);
     }
 

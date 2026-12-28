@@ -80,6 +80,7 @@ public final class Miuix {
     private static final String KEY_LARGE_TEXT = "large_text";
     private static final String KEY_LAST_DEVICE = "last_device_id";
     private static final String KEY_AC_STYLE = "ac_style";
+    private static final String KEY_UNATTENDED_TIP = "unattended_tip_dismissed";
     private static final String POWER_BY_TAG = "miuix_power_by";
 
     private static boolean darkTheme = false;
@@ -278,6 +279,16 @@ public final class Miuix {
         if (c != null && deviceId != null && deviceId.equals(getLastDeviceId(c))) {
             prefs(c).edit().remove(KEY_LAST_DEVICE).apply();
         }
+    }
+
+    /** 定时列表页「无人值守小提醒」插画卡是否已被用户关闭（关闭后不再显示）。 */
+    public static boolean isUnattendedTipDismissed(Context c) {
+        return c != null && prefs(c).getBoolean(KEY_UNATTENDED_TIP, false);
+    }
+
+    public static void setUnattendedTipDismissed(Context c, boolean dismissed) {
+        if (c == null) return;
+        prefs(c).edit().putBoolean(KEY_UNATTENDED_TIP, dismissed).apply();
     }
 
     /**

@@ -2,7 +2,13 @@ package com.cherwin.miremotecontrol.Standalone.ui;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.os.Bundle;
@@ -186,6 +192,11 @@ public class ScheduleActivity extends Activity {
         top.addView(tb, Miuix.lpWeight());
         box.addView(top, Miuix.lpMatch());
 
+        // 无人值守提醒插画卡（可关闭，关闭后不再显示）
+        if (!Miuix.isUnattendedTipDismissed(this)) {
+            box.addView(unattendedTipCard(), Miuix.withTop(this, Miuix.lpMatch(), 14));
+        }
+
         // 快捷预设
         List<String> presets = presetLabels();
         if (!presets.isEmpty()) {
@@ -253,6 +264,185 @@ public class ScheduleActivity extends Activity {
         // 添加定时按钮跟主题主色
         add.setOnClickListener(v -> openEditor(null));
         box.addView(add, Miuix.withTop(this, Miuix.lpMatch(), 14));
+    }
+
+    // ---------------- 无人值守提醒 ----------------
+
+    private static int alpha(int color, int a) {
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    /**
+     * 无人值守插画卡：渐变底 + 设备/红外波纹/手机背面示意 + 文案，配色随主题
+     * （与遥控页定时卡同方案：极简蓝渐变、玻璃半透明白、深色仪表深底青边、暖橙橙渐变）。
+     */
+    private LinearLayout unattendedTipCard() {
+        String style = Miuix.getAcStyle(this);
+        boolean glass = "B".equals(style);
+        boolean gauge = "C".equals(style);
+        int[] grad;
+        int stroke = 0;
+        int fg = Color.WHITE;                       // 标题/图形主色
+        int body = alpha(Color.WHITE, 0xF0);        // 正文
+        int phoneFill = alpha(Color.WHITE, 0xEB);   // 手机背面
+        int cam = 0xFF1F6FD0;                       // 摄像头圆点
+        if (glass) {
+            grad = new int[]{alpha(Color.WHITE, 0x33), alpha(Color.WHITE, 0x26)};
+            stroke = alpha(Color.WHITE, 0xB3);
+            cam = Miuix.ON_BLUE;
+        } else if (gauge) {
+            grad = new int[]{0xFF12262B, 0xFF12262B};
+            stroke = 0xFF22C3D6;
+            fg = 0xFF22C3D6;
+            body = 0xFFBDF3FA;
+            phoneFill = 0xFF1A1F28;
+            cam = 0xFF22C3D6;
+        } else if ("D".equals(style)) {
+            grad = new int[]{0xFFF08A3C, 0xFFE86A2A};
+            cam = 0xFFE86A2A;
+        } else {
+            grad = new int[]{0xFF2F8FE8, 0xFF1F6FD0};
+        }
+
+        LinearLayout card = Miuix.vbox(this);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, grad);
+        bg.setCornerRadius(Miuix.dp(this, 22));
+        if (stroke != 0) bg.setStroke(Miuix.dp(this, 1), stroke);
+        card.setBackground(bg);
+        card.setElevation(Miuix.dp(this, glass ? 0 : (gauge ? 1 : 3)));
+        card.setPadding(Miuix.dp(this, 18), Miuix.dp(this, 8),
+                Miuix.dp(this, 18), Miuix.dp(this, 16));
+
+        // 右上角关闭
+        LinearLayout closeRow = Miuix.row(this);
+        closeRow.setGravity(Gravity.END);
+        TextView close = Miuix.text(this, "✕", 12, fg, false);
+        close.setGravity(Gravity.CENTER);
+        GradientDrawable disc = new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(alpha(fg, gauge ? 0x26 : 0x38));
+        close.setBackground(disc);
+        int discSize = Miuix.dp(this, 24);
+        close.setOnClickListener(v -> {
+            Miuix.setUnattendedTipDismissed(ScheduleActivity.this, true);
+            renderList();
+        });
+        closeRow.addView(close, new LinearLayout.LayoutParams(discSize, discSize));
+        card.addView(closeRow, Miuix.lpMatch());
+
+        // 示意图形：设备 — 红外波纹 — 手机背面
+        TipSceneView scene = new TipSceneView(this, fg, phoneFill, cam);
+        LinearLayout.LayoutParams sceneLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Miuix.dp(this, 72));
+        card.addView(scene, sceneLp);
+
+        TextView title = Miuix.text(this, "无人值守小提醒", 15, fg, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, Miuix.dp(this, 4), 0, 0);
+        card.addView(title, Miuix.lpMatch());
+
+        TextView text = Miuix.text(this,
+                "把手机放在被控设备附近、中间无遮挡；红外在背面，背面朝上放置信号更稳。",
+                12.5f, body, false);
+        text.setGravity(Gravity.CENTER);
+        text.setLineSpacing(0, 1.35f);
+        text.setPadding(Miuix.dp(this, 6), Miuix.dp(this, 5), Miuix.dp(this, 6), 0);
+        card.addView(text, Miuix.lpMatch());
+        return card;
+    }
+
+    /**
+     * 无人值守示意图形：左侧被控设备（圆角矩形+雪花）、中间红外波纹弧线、
+     * 右侧手机背面（横放圆角矩形+摄像头圆点，表示背面朝上）。
+     */
+    private static class TipSceneView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int fg;
+        private final int phoneFill;
+        private final int cam;
+
+        TipSceneView(Context c, int fg, int phoneFill, int cam) {
+            super(c);
+            this.fg = fg;
+            this.phoneFill = phoneFill;
+            this.cam = cam;
+        }
+
+        private float dp(float v) {
+            return v * getResources().getDisplayMetrics().density;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            float cy = h / 2f;
+            // 整体居中：设备 76 + 间隔/波纹 56 + 手机 68
+            float total = dp(76 + 56 + 68);
+            float x0 = (w - total) / 2f;
+
+            // 左侧被控设备
+            float devW = dp(76), devH = dp(46);
+            RectF dev = new RectF(x0, cy - devH / 2, x0 + devW, cy + devH / 2);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(alpha(fg, 0x2E));
+            canvas.drawRoundRect(dev, dp(10), dp(10), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(alpha(fg, 0x8C));
+            canvas.drawRoundRect(dev, dp(10), dp(10), paint);
+            drawSnowflake(canvas, dev.centerX(), cy, dp(11));
+
+            // 中间红外波纹：以手机左缘为圆心、朝设备方向的弧线
+            float phoneX = x0 + dp(76 + 56);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(dp(2.2f));
+            for (int i = 0; i < 3; i++) {
+                float r = dp(16 + i * 13);
+                paint.setColor(alpha(fg, 0xE6 - i * 0x40));
+                RectF arc = new RectF(phoneX - r, cy - r, phoneX + r, cy + r);
+                canvas.drawArc(arc, 145, 70, false, paint);
+            }
+
+            // 右侧手机背面（横放，摄像头圆点在左端）
+            float phW = dp(68), phH = dp(40);
+            RectF phone = new RectF(phoneX, cy - phH / 2, phoneX + phW, cy + phH / 2);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(phoneFill);
+            canvas.drawRoundRect(phone, dp(9), dp(9), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(alpha(fg, 0x8C));
+            canvas.drawRoundRect(phone, dp(9), dp(9), paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(cam);
+            canvas.drawCircle(phoneX + dp(16), cy, dp(7), paint);
+            paint.setColor(alpha(Color.WHITE, 0x99));
+            canvas.drawCircle(phoneX + dp(16), cy, dp(2.8f), paint);
+        }
+
+        /** 六角雪花：主轴 + 每轴两根小枝。 */
+        private void drawSnowflake(Canvas canvas, float cx, float cy, float r) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(fg);
+            for (int i = 0; i < 6; i++) {
+                double a = Math.toRadians(i * 60 - 90);
+                float ex = cx + (float) (r * Math.cos(a));
+                float ey = cy + (float) (r * Math.sin(a));
+                canvas.drawLine(cx, cy, ex, ey, paint);
+                float bx = cx + (float) (r * 0.62 * Math.cos(a));
+                float by = cy + (float) (r * 0.62 * Math.sin(a));
+                for (int s = -1; s <= 1; s += 2) {
+                    double ba = a + s * Math.toRadians(135);
+                    canvas.drawLine(bx, by,
+                            bx + (float) (r * 0.34 * Math.cos(ba)),
+                            by + (float) (r * 0.34 * Math.sin(ba)), paint);
+                }
+            }
+        }
     }
 
     private void showCardMenu(final Rule r) {
@@ -663,6 +853,12 @@ public class ScheduleActivity extends Activity {
             row.addView(del, dlp);
             box.addView(row, Miuix.withTop(this, Miuix.lpMatch(), 10));
         }
+
+        // 无人值守简版提醒
+        TextView tip = Miuix.text(this, "提醒：无人值守时手机放设备附近，背面朝上",
+                12, Miuix.SUB, false);
+        tip.setGravity(Gravity.CENTER);
+        box.addView(tip, Miuix.withTop(this, Miuix.lpMatch(), 14));
     }
 
     private TextView sectionLabel(String s) {

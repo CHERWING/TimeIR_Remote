@@ -1,5 +1,9 @@
 # 时控红外遥控 TimeIR Remote
 
+[![Release](https://img.shields.io/github/v/release/CHERWING/TimeIR_Remote)](https://github.com/CHERWING/TimeIR_Remote/releases) [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green)]() [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)]()
+
+> 能设定时任务的红外遥控：定时/时段自动发射，锁屏重启仍执行。
+
 - 应用名：**时控红外遥控**（TimeIR Remote，原名「万能遥控·独立版」）
 - 作者：**CHERWIN**
 - 当前版本：**v1.7.2**
@@ -189,3 +193,7 @@ app/src/main/assets/      全量码库（56MB / 9043 文件）
 
 ### v1.5.0
 - 内置全量码库（13 类 / 1675 品牌 / 7354 型号）、选型配对添加设备、固定码遥控、空调状态型面板、定时排程（时间点/时段/重复/跳过下次）、免 Root 权限引导、导入增强模块 JSON、定时执行日志。
+
+---
+
+POWER BY CHERWIN

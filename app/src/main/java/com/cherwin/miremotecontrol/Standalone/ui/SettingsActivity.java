@@ -6,16 +6,12 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -23,12 +19,12 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.cherwin.miremotecontrol.Standalone.sched.AlarmScheduler;
 import com.cherwin.miremotecontrol.Standalone.update.UpdateChecker;
 
 /**
- * 设置页（v1.7.2 重设计）：权限警告（缺权限才显示，置顶）、外观（主题色板点选 /
- * 跟随系统 / 玻璃背景颜色 / 大字）、数据（导入/日志）、关于（检查更新/版本）。
+ * 设置页（v1.7.2 重设计，v1.7.3 权限警告卡改为权限检查入口）：权限检查（置顶，
+ * 带状态小标）、外观（主题色板点选 / 跟随系统 / 玻璃背景颜色 / 大字）、
+ * 数据（导入/日志）、关于（检查更新/版本）。
  * 分组卡片 + 彩色图标方块行；全部颜色走 Miuix 字段跟随主题（玻璃时半透明卡白字）。
  * 旧「主题」弹窗行与「遥控页样式」行已删除，主题改色板直选。
  * 底部 POWER BY：Miuix.page() 自动追加，但 render() 会 removeAllViews，
@@ -37,8 +33,8 @@ import com.cherwin.miremotecontrol.Standalone.update.UpdateChecker;
 public class SettingsActivity extends Activity {
     private LinearLayout box;
     private ScrollView page;
-    /** 上次渲染时权限警告卡是否显示；onResume 仅在变化时重渲染，避免滚动位置被重置。 */
-    private boolean warnShown;
+    /** 上次渲染时权限待处理数；onResume 仅在变化时重渲染，避免滚动位置被重置。 */
+    private int lastPending = -1;
 
     // 玻璃颜色区控件引用（拖动时原地更新，不 recreate 以免打断拖动）；非玻璃主题时为 null。
     private View[] glassDots;
@@ -65,21 +61,10 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        // 从系统权限设置返回后刷新警告卡（已授权则消失）；状态没变不重渲染，保滚动位置。
-        if (permissionMissing() != warnShown) {
+        // 从权限检查/系统设置返回后刷新入口小标；待处理数没变不重渲染，保滚动位置。
+        if (PermissionActivity.pendingCount(this) != lastPending) {
             Miuix.applyTheme(this);
             render();
-        }
-    }
-
-    /** 是否缺精确闹钟或电池优化白名单（警告卡显示条件）。 */
-    private boolean permissionMissing() {
-        if (!AlarmScheduler.canExact(this)) return true;
-        try {
-            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            return pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName());
-        } catch (Throwable ignored) {
-            return false;
         }
     }
 
@@ -110,12 +95,8 @@ public class SettingsActivity extends Activity {
 
         box.addView(topBar(), Miuix.lpMatch());
 
-        // 权限警告：缺精确闹钟/电池优化白名单才显示，置顶
-        LinearLayout warn = permissionWarnCard();
-        warnShown = warn != null;
-        if (warn != null) {
-            box.addView(warn, Miuix.withTop(this, Miuix.lpMatch(), 14));
-        }
+        // 权限检查入口：置顶，状态小标显示全部正常 / N 项待处理
+        box.addView(permissionEntry(), Miuix.withTop(this, Miuix.lpMatch(), 14));
 
         // 外观
         box.addView(Miuix.section(this, "外观"), Miuix.withTop(this, Miuix.lpMatch(), 16));
@@ -570,56 +551,51 @@ public class SettingsActivity extends Activity {
         return Math.max(min, Math.min(max, v));
     }
 
-    // ---------------- 权限警告卡 ----------------
+    // ---------------- 权限检查入口 ----------------
 
     /**
-     * 锁屏定时权限警告卡（按钮逻辑沿用原实现）：
-     * 精确闹钟与忽略电池优化都已授权时返回 null，不显示。
+     * 权限检查入口行（置顶独立分组卡）：全正常绿色 ✓ 小标，
+     * 有待处理橙色「N 项待处理」；点进 PermissionActivity 逐项检测/跳转。
+     * 红外硬件不可用时小标红色提示（不计入待处理数）。
      */
-    private LinearLayout permissionWarnCard() {
-        boolean exact = AlarmScheduler.canExact(this);
-        boolean battery = true;
-        try {
-            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            battery = pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
-        } catch (Throwable ignored) {}
-        if (exact && battery) return null;
+    private LinearLayout permissionEntry() {
+        int pending = PermissionActivity.pendingCount(this);
+        lastPending = pending;
+        boolean ir = PermissionActivity.irOk(this);
+        LinearLayout group = groupCard();
+        String subtitle;
+        TextView badge;
+        if (!ir) {
+            subtitle = "本机没有红外发射器，无法发射红外信号";
+            badge = statusBadge("✕ 无红外", Miuix.RED);
+        } else if (pending > 0) {
+            subtitle = "有权限未开启，定时可能延迟或被系统杀掉";
+            badge = statusBadge(pending + " 项待处理",
+                    Miuix.GRADIENT_BG ? 0xFFFFB37A : 0xFFF06414);
+        } else {
+            subtitle = "精确闹钟、电池优化、通知等全部正常";
+            badge = statusBadge("✓ 全部正常", Miuix.GREEN);
+        }
+        group.addView(iconRow(ir && pending == 0 ? "✓" : "!",
+                ir && pending == 0 ? 0xFF16A34A : 0xFFF06414,
+                "权限检查", subtitle, badge,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        startActivity(new Intent(SettingsActivity.this,
+                                PermissionActivity.class));
+                    }
+                }), Miuix.lpMatch());
+        return group;
+    }
 
-        LinearLayout warn = Miuix.card(this);
-        warn.setBackground(Miuix.roundedStroke(Miuix.CARD, this, 20, Miuix.LINE, 1));
-        warn.setElevation(isGlass() ? 0 : Miuix.dp(this, 2));
-        warn.addView(Miuix.text(this, "锁屏定时建议开启", 15, Miuix.RED, true));
-        TextView ws = Miuix.text(this, "锁屏/后台准点发射红外需要：精确闹钟 + 忽略电池优化。未开启时定时可能被系统延迟。",
-                12, Miuix.SUB, false);
-        ws.setPadding(0, Miuix.dp(this, 6), 0, 0);
-        warn.addView(ws);
-        if (!exact) {
-            Button go = Miuix.primary(this, "允许精确闹钟（闹钟和提醒）");
-            go.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    try {
-                        startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                Uri.parse("package:" + getPackageName())));
-                    } catch (Throwable t) { toast("打开设置失败：" + t); }
-                }
-            });
-            warn.addView(go, Miuix.withTop(this, Miuix.lpMatch(), 10));
-        }
-        if (!battery) {
-            Button bo = Miuix.secondary(this, "加入电池优化白名单");
-            bo.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    try {
-                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:" + getPackageName())));
-                    } catch (Throwable t) { toast("打开设置失败：" + t); }
-                }
-            });
-            warn.addView(bo, Miuix.withTop(this, Miuix.lpMatch(), 8));
-        }
-        warn.addView(Miuix.text(this, "小米/HyperOS 还建议：设置 → 应用管理 → 时控红外遥控 → 开启「自启动」、省电策略选「无限制」。",
-                12, Miuix.SUB, false), Miuix.withTop(this, Miuix.lpMatch(), 8));
-        return warn;
+    /** 状态小标：语义色 alpha 底 + 语义色粗字胶囊。 */
+    private TextView statusBadge(String text, int fg) {
+        TextView b = Miuix.text(this, text, 12, fg, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Miuix.rounded(alphaOf(fg, 0x26), this, 999));
+        b.setPadding(Miuix.dp(this, 11), Miuix.dp(this, 5),
+                Miuix.dp(this, 11), Miuix.dp(this, 5));
+        return b;
     }
 
     private String versionName() {

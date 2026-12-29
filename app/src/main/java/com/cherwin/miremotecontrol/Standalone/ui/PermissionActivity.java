@@ -26,7 +26,7 @@ import com.cherwin.miremotecontrol.Standalone.sched.AlarmScheduler;
 /**
  * 权限检查页（v1.7.3）：逐项真实检测保证定时准时执行的条件，
  * 未开启项点按直达对应系统设置页，返回（onResume）自动刷新。
- * 必需：精确闹钟 / 电池优化白名单 / 红外发射器；建议：通知权限 / 自启动。
+ * 必需：精确闹钟 / 电池优化白名单 / 红外发射器；建议：通知权限 / 自启动 / 远程服务保活。
  * 整页颜色走 Miuix 字段跟随五主题；底部 POWER BY 由 page()/appendPowerBy 追加。
  */
 public class PermissionActivity extends Activity {
@@ -157,6 +157,15 @@ public class PermissionActivity extends Activity {
         suggested.addView(checkRow("↻", 0xFF7C3AED, "自启动 / 省电无限制",
                 "HyperOS：应用管理 → 时控红外遥控 → 开启「自启动」、"
                         + "省电策略选「无限制」（无法自动检测）",
+                badge("去设置 ›", BadgeKind.INFO),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openAutoStartSettings(); }
+                }), Miuix.lpMatch());
+        suggested.addView(divider());
+        // 远程服务保活：与上面自启动 + 电池白名单两项关联，无法检测，不计 pending
+        suggested.addView(checkRow("⇄", 0xFF0891B2, "远程服务保活",
+                "开启远程服务时需同时开自启动、电池优化选白名单/省电无限制，"
+                        + "否则锁屏或后台可能被系统杀掉、远程指令无响应（无法自动检测）",
                 badge("去设置 ›", BadgeKind.INFO),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openAutoStartSettings(); }

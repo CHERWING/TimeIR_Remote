@@ -15,11 +15,17 @@
     <!-- 在线升级：查 GitHub Releases + 下载 APK + 调起安装 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 局域网远程：执行端 HTTP 服务 + NSD 发现（connectedDevice 前台服务） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
         android:label="时控红外遥控"
+        android:usesCleartextTraffic="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Standalone">
 
@@ -38,6 +44,7 @@
         <activity android:name=".ui.LogActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ui.PermissionActivity" android:exported="false" />
+        <activity android:name=".ui.RemoteHubActivity" android:exported="false" />
 
         <receiver android:name=".sched.AlarmReceiver" android:exported="false"
             android:directBootAware="true" />
@@ -57,6 +64,9 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="ir_schedule_transmit" />
         </service>
+        <service android:name=".remote.RemoteService" android:exported="false"
+            android:directBootAware="true"
+            android:foregroundServiceType="connectedDevice" />
         <!-- 更新 APK 文件提供者：自实现 ContentProvider（无 AndroidX FileProvider），
              只暴露 cacheDir/updates/，靠安装 Intent 的临时授权给系统安装器读取 -->
         <provider android:name=".update.ApkFileProvider"

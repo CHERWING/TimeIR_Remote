@@ -19,6 +19,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.cherwin.miremotecontrol.Standalone.remote.RemoteService;
+import com.cherwin.miremotecontrol.Standalone.remote.RemoteStore;
 import com.cherwin.miremotecontrol.Standalone.update.UpdateChecker;
 
 /**
@@ -35,6 +37,8 @@ public class SettingsActivity extends Activity {
     private ScrollView page;
     /** 上次渲染时权限待处理数；onResume 仅在变化时重渲染，避免滚动位置被重置。 */
     private int lastPending = -1;
+    /** 上次渲染时远程状态指纹（开关/运行/配对数）；变化时同样重渲染刷新副标题。 */
+    private String lastRemoteState = null;
 
     // 玻璃颜色区控件引用（拖动时原地更新，不 recreate 以免打断拖动）；非玻璃主题时为 null。
     private View[] glassDots;
@@ -61,8 +65,10 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        // 从权限检查/系统设置返回后刷新入口小标；待处理数没变不重渲染，保滚动位置。
-        if (PermissionActivity.pendingCount(this) != lastPending) {
+        // 从权限检查/系统设置/远程遥控页返回后刷新入口小标与远程副标题；
+        // 两者都没变不重渲染，保滚动位置；变化时整页重渲染（滚动位置可能重置，可接受）。
+        if (PermissionActivity.pendingCount(this) != lastPending
+                || !remoteStateKey().equals(lastRemoteState)) {
             Miuix.applyTheme(this);
             render();
         }
@@ -97,6 +103,9 @@ public class SettingsActivity extends Activity {
 
         // 权限检查入口：置顶，状态小标显示全部正常 / N 项待处理
         box.addView(permissionEntry(), Miuix.withTop(this, Miuix.lpMatch(), 14));
+
+        // 远程遥控入口：权限检查下方独立分组卡，副标题随服务状态动态变化
+        box.addView(remoteEntry(), Miuix.withTop(this, Miuix.lpMatch(), 10));
 
         // 外观
         box.addView(Miuix.section(this, "外观"), Miuix.withTop(this, Miuix.lpMatch(), 16));
@@ -583,6 +592,62 @@ public class SettingsActivity extends Activity {
                     @Override public void onClick(View v) {
                         startActivity(new Intent(SettingsActivity.this,
                                 PermissionActivity.class));
+                    }
+                }), Miuix.lpMatch());
+        return group;
+    }
+
+    // ---------------- 远程遥控入口 ----------------
+
+    /** 远程状态指纹：执行端开关 / 服务运行 / 已配对控制端数 / 已配对执行端数。 */
+    private String remoteStateKey() {
+        try {
+            RemoteStore store = RemoteStore.get(this);
+            int controllers = store.controllers() == null ? 0 : store.controllers().size();
+            int executors = store.executors() == null ? 0 : store.executors().size();
+            return store.isExecutorEnabled() + "|" + RemoteService.isRunning()
+                    + "|" + controllers + "|" + executors;
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
+    /**
+     * 远程遥控入口行（权限检查下方独立分组卡）：服务开时副标题显示运行状态与
+     * 已配对控制端数 + 绿色「运行中」小标；关时显示功能说明 + 箭头。点进 RemoteHubActivity。
+     */
+    private LinearLayout remoteEntry() {
+        lastRemoteState = remoteStateKey();
+        boolean enabled = false;
+        boolean running = false;
+        int controllers = 0;
+        int executors = 0;
+        try {
+            RemoteStore store = RemoteStore.get(this);
+            enabled = store.isExecutorEnabled();
+            running = RemoteService.isRunning();
+            controllers = store.controllers() == null ? 0 : store.controllers().size();
+            executors = store.executors() == null ? 0 : store.executors().size();
+        } catch (Throwable ignored) {}
+        String subtitle;
+        View trailing;
+        if (enabled) {
+            subtitle = (running ? "远程服务运行中" : "远程服务已开启")
+                    + " · 已配对 " + controllers + " 台";
+            trailing = statusBadge(running ? "运行中" : "已开启", Miuix.GREEN);
+        } else if (executors > 0) {
+            subtitle = "局域网内另一台设备下发指令 · 已配对 " + executors + " 台执行端";
+            trailing = chevron();
+        } else {
+            subtitle = "局域网内另一台设备下发指令";
+            trailing = chevron();
+        }
+        LinearLayout group = groupCard();
+        group.addView(iconRow("⇄", 0xFF0891B2, "远程遥控", subtitle, trailing,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        startActivity(new Intent(SettingsActivity.this,
+                                RemoteHubActivity.class));
                     }
                 }), Miuix.lpMatch());
         return group;

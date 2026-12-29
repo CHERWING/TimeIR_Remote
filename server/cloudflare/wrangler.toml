@@ -1,0 +1,34 @@
+# 时控红外遥控 · 云端中继（timeir-relay）Cloudflare Workers 部署配置
+# 用法：cd server/cloudflare && npx wrangler deploy
+# 详细步骤见同目录 README.md。
+
+name = "timeir-relay"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+
+# 默认提供 https://timeir-relay.<你的账号子域>.workers.dev
+# 绑了下面的自定义域名后也可以把 workers_dev 改成 false 关闭该入口。
+workers_dev = true
+
+# Durable Object 房间：每个 executorId 一个 RelayRoom 实例。
+# 变量名 RELAY 必须与 worker.js 里 env.RELAY 一致，
+# class_name 必须与 worker.js 导出的类名 RelayRoom 一致。
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayRoom"
+
+# 首次部署时按 SQLite 后端创建 RelayRoom 类（免费计划只支持 SQLite 后端）。
+# 之后不要改 tag / 不要删这段；将来新增 DO 类时再加一段新 tag 的 migrations。
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+# 绑定自定义域名 relay2.example.com（二选一，取消注释即可）：
+# 前提是 example.com 的 DNS 托管在同一个 Cloudflare 账号下，
+# 且 relay 子域名没有被其它 A/CNAME 记录占用；
+# 部署时 Cloudflare 会自动建 DNS 记录并签发证书。
+# DNS 不在 Cloudflare 时不要启用这段，改用 workers.dev 子域，
+# 或在后台 Settings → Domains & Routes 里手动添加。
+# routes = [
+#   { pattern = "relay2.example.com", custom_domain = true },
+# ]

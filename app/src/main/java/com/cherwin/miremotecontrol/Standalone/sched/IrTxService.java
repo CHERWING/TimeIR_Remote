@@ -27,6 +27,7 @@ import org.json.JSONObject;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -35,6 +36,8 @@ public class IrTxService extends Service {
     private static final String TAG = "Standalone";
     private static final String CH = "ir_sched";
     private static final int NOTIF_ID = 3001;
+    /** 固定码正/反码轮换状态：key=deviceId+keyName，true 表示下次发反码（定时与远程共用）。 */
+    private static final Map<String, Boolean> REVERSE_NEXT = new ConcurrentHashMap<>();
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
     @Override public void onCreate() {
@@ -74,6 +77,9 @@ public class IrTxService extends Service {
     public static void runAction(Context ctx, String actionJson) throws Exception {
         JSONObject o = new JSONObject(actionJson);
         String deviceId = o.optString("deviceId", "");
+        int functionId = o.optInt("functionId", 1);
+        String source = o.optString("source", "定时").trim();
+        if (source.isEmpty()) source = "定时";
         ActionSpec a = ActionSpec.fromJson(o.optJSONObject("action"));
         DeviceStore.Device dev = DeviceStore.get(ctx).find(deviceId);
         if (dev == null) throw new IllegalStateException("设备不存在 " + deviceId);
@@ -99,24 +105,32 @@ public class IrTxService extends Service {
             } else {
                 throw new IllegalStateException("动作与设备类型不匹配");
             }
-            int fid = 1;
-            AcState norm = cfg.normalizeState(st, fid);
-            int[] pattern = KkAcLuaEncoder.encode(cfg, norm, fid);
+            AcState norm = cfg.normalizeState(st, functionId);
+            int[] pattern = KkAcLuaEncoder.encode(cfg, norm, functionId);
             ir.transmit(remote.getFrequency(), pattern);
             StateStore.get(ctx).save(deviceId, norm);
             Log.i(TAG, "AC action sent device=" + dev.name);
-            RunLog.add(ctx, "定时执行：" + devName + " → " + acDesc(norm), false);
+            RunLog.add(ctx, source + "执行：" + devName + " → " + acDesc(norm), false);
         } else if (a.kind == ActionSpec.FIXED_KEY) {
             RemoteCommand target = null;
             for (RemoteCommand cmd : remote.getCommands()) {
                 if (cmd.getKey() != null && cmd.getKey().equals(a.keyName)) { target = cmd; break; }
             }
             if (target == null) throw new IllegalStateException("找不到按键 " + a.keyName);
-            int[] pattern = FixedIrDecoder.decode(target.getForwardCode());
+            String code = target.getForwardCode();
+            if (target.hasReverseCode()) {
+                String key = deviceId + "\n" + a.keyName;
+                boolean rev = Boolean.TRUE.equals(REVERSE_NEXT.get(key));
+                if (rev) code = target.getReverseCode();
+                REVERSE_NEXT.put(key, !rev);
+            }
+            int[] pattern = FixedIrDecoder.decode(code);
             if (pattern == null || pattern.length == 0) throw new IllegalStateException("码解码失败");
             ir.transmit(remote.getFrequency(), pattern);
             Log.i(TAG, "fixed key sent device=" + dev.name + " key=" + a.keyName);
-            RunLog.add(ctx, "定时执行：" + devName + " → 按键 " + a.keyName, false);
+            RunLog.add(ctx, source + "执行：" + devName + " → 按键 " + a.keyName, false);
+        } else {
+            throw new IllegalStateException("动作与设备类型不匹配");
         }
     }
 

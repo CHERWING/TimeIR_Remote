@@ -45,13 +45,22 @@ import com.cherwin.miremotecontrol.Standalone.data.DeviceStore;
 import com.cherwin.miremotecontrol.Standalone.data.Rule;
 import com.cherwin.miremotecontrol.Standalone.data.ScheduleStore;
 import com.cherwin.miremotecontrol.Standalone.data.StateStore;
+import com.cherwin.miremotecontrol.Standalone.remote.RemoteClient;
+import com.cherwin.miremotecontrol.Standalone.remote.RemoteStore;
 import com.cherwin.miremotecontrol.Standalone.sched.Occurrences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 遥控页：固定码面板 / 空调状态型面板（主题与样式已合并，Miuix.getAcStyle 按
@@ -59,6 +68,8 @@ import java.util.Map;
  * 统一顶栏（☰ 抽屉 / 设备名+类型·品牌 / ⚙ 设置）+ 随主题配色的定时卡片；
  * 左侧设备抽屉（☰ / 左边缘横滑打开），点设备直接在本页切换，长按重命名/删除。
  * 启动可直达本页（栈底），返回键走默认（回桌面），不 finish 回首页。
+ * 局域网远程模式（入口带 remoteExecutorId + remoteDeviceJson）：面板仍按本机码库渲染，
+ * 指令经 RemoteClient 发给执行端发射，本机不发红外、不读写本机状态/定时/抽屉。
  */
 public class RemoteActivity extends Activity {
     private String deviceId;
@@ -91,14 +102,50 @@ public class RemoteActivity extends Activity {
     private boolean drawerOpen = false;
     private int drawerWidthPx = 0;
 
+    // 局域网远程模式：控制端经 RemoteClient 把指令发给执行端，本机不发红外
+    private boolean remoteMode = false;
+    private RemoteStore.Executor executor;
+    private String remoteExecutorName = "";
+    private JSONObject initialAcStateJson;
+    private boolean remoteConnected = true; // 入口刚拉过设备列表先按已连接，onResume 刷新校正
+    private int remoteAcSeq = 0; // 空调指令序号：只用最新一条的回包校正，防快速操作被旧回包拉回
+    private TextView remoteBannerTitle;
+    private TextView remoteBannerSub;
+    // 单线程串行发送：连续快速操作（如拖转盘）指令不乱序，状态刷新也排同一队列
+    private final ExecutorService remoteExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "RemoteCmd");
+        t.setDaemon(true);
+        return t;
+    });
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Miuix.applyTheme(this);
         uiSignature = uiSignature();
-        MainActivity.maybeSilentUpdateCheck(this); // 启动直达遥控页时静默检查更新（每进程一次）
+        // 远程模式入口：remoteExecutorId + remoteDeviceJson（执行端单个设备快照）
+        String remoteExecutorId = getIntent().getStringExtra("remoteExecutorId");
+        String remoteDeviceJson = getIntent().getStringExtra("remoteDeviceJson");
+        remoteMode = remoteExecutorId != null && remoteDeviceJson != null;
+        if (!remoteMode) {
+            MainActivity.maybeSilentUpdateCheck(this); // 启动直达遥控页时静默检查更新（每进程一次）
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        deviceId = getIntent().getStringExtra("deviceId");
-        dev = DeviceStore.get(this).find(deviceId);
+        if (remoteMode) {
+            RemoteClient.configure(RemoteStore.get(this));
+            executor = RemoteStore.get(this).findExecutor(remoteExecutorId);
+            if (executor == null || !parseRemoteDevice(remoteDeviceJson)) {
+                toast("配对信息已失效");
+                finish();
+                return;
+            }
+            // 延迟优化：异步探测局域网是否已恢复（成功切回局域网记忆）、
+            // 预热云端长连接，均不阻塞进页与第一颗按键。
+            RemoteClient.probeLanAsync(executor);
+            RemoteClient.prewarmCloud(executor);
+        } else {
+            deviceId = getIntent().getStringExtra("deviceId");
+            dev = DeviceStore.get(this).find(deviceId);
+        }
         ir = (ConsumerIrManager) getSystemService(Context.CONSUMER_IR_SERVICE);
         try {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -117,6 +164,10 @@ public class RemoteActivity extends Activity {
         rootLayout.addView(drawerOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(rootLayout);
+        if (remoteMode) {
+            loadDevice(); // 远程设备不写 lastDeviceId、不进本机空状态
+            return;
+        }
         if (dev == null) {
             // 直达本页时可能是栈底：无设备显示空状态，有设备切到第一个，不直接退出
             List<DeviceStore.Device> all = DeviceStore.get(this).devices;
@@ -139,6 +190,7 @@ public class RemoteActivity extends Activity {
         if (syncDeviceAfterReturn()) return;
         if (sigChanged) {
             rerenderCurrent();
+            if (remoteMode) refreshRemoteState(false);
             return;
         }
         // applyTheme 把状态栏刷回主题色；glass/gauge 需恢复其面板配色
@@ -147,6 +199,7 @@ public class RemoteActivity extends Activity {
         // 从定时页/添加设备回来：只刷新定时卡文案与顶栏名称，不整页重渲染
         refreshScheduleCard();
         refreshHeaderText();
+        if (remoteMode) refreshRemoteState(false); // 异步校正状态，失败只更新横幅不刷 toast
     }
 
     /**
@@ -154,6 +207,7 @@ public class RemoteActivity extends Activity {
      * 当前设备已被别处删除则切剩余第一个/空状态。返回 true 表示已处理切换。
      */
     private boolean syncDeviceAfterReturn() {
+        if (remoteMode) return false; // 远程设备不在本机列表，不做切本地设备逻辑
         List<DeviceStore.Device> all = DeviceStore.get(this).devices;
         if (emptyState) {
             if (all.isEmpty()) return false;
@@ -207,6 +261,11 @@ public class RemoteActivity extends Activity {
         super.onBackPressed();
     }
 
+    @Override protected void onDestroy() {
+        remoteExec.shutdownNow();
+        super.onDestroy();
+    }
+
     /** 读取当前设备码库并渲染对应面板（空调/固定码）；抽屉切换设备也走这里。 */
     private void loadDevice() {
         final String loadId = deviceId;
@@ -222,7 +281,13 @@ public class RemoteActivity extends Activity {
                             remote = rd;
                             acConfig = rd.getAcConfiguration();
                             if (acConfig != null) {
-                                acState = StateStore.get(RemoteActivity.this).load(deviceId, acConfig);
+                                if (remoteMode) {
+                                    // 远程：用入口快照/刷新校正过的状态，不读本机 StateStore
+                                    AcState s = acStateFromJson(initialAcStateJson);
+                                    acState = s != null ? s : acConfig.createInitialState();
+                                } else {
+                                    acState = StateStore.get(RemoteActivity.this).load(deviceId, acConfig);
+                                }
                                 renderAc();
                             } else {
                                 renderFixed();
@@ -244,11 +309,14 @@ public class RemoteActivity extends Activity {
         addHeader(currentPal());
     }
 
-    /** 统一顶栏：左 ☰（抽屉） 中 设备名+「类型·品牌」 右 ⚙（设置）。 */
+    /** 统一顶栏：左 ☰（抽屉，远程模式为 ‹ 返回） 中 设备名+「类型·品牌」 右 ⚙（设置）。 */
     private void addHeader(Pal p) {
         LinearLayout top = Miuix.row(this);
-        top.addView(headerButton(p, "☰", new View.OnClickListener() {
-            @Override public void onClick(View v) { openDrawer(); }
+        top.addView(headerButton(p, remoteMode ? "‹" : "☰", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (remoteMode) finish();
+                else openDrawer();
+            }
         }));
         LinearLayout tb = Miuix.vbox(this);
         tb.setGravity(Gravity.CENTER);
@@ -300,7 +368,9 @@ public class RemoteActivity extends Activity {
         }
         headerTitle.setText(dev.name == null ? "" : dev.name);
         String brand = dev.brandName == null ? "" : dev.brandName.trim();
-        headerSub.setText(deviceTypeName(dev.deviceType) + (brand.isEmpty() ? "" : " · " + brand));
+        String sub = deviceTypeName(dev.deviceType) + (brand.isEmpty() ? "" : " · " + brand);
+        if (remoteMode) sub += " · 远程 · " + executorName();
+        headerSub.setText(sub);
     }
 
     private void openSchedule() {
@@ -331,8 +401,15 @@ public class RemoteActivity extends Activity {
         return "C".equals(style) ? 0xFF22C3D6 : Color.WHITE;
     }
 
-    /** ◷ 定时任务 / 下次 今天 23:00 关机 · 共 N 个 ›，点进定时页。配色随合并主题。 */
+    /** ◷ 定时任务 / 下次 今天 23:00 关机 · 共 N 个 ›，点进定时页。配色随合并主题。
+     *  远程模式此位置改为远程横幅卡（连接状态 + 点击重试/刷新）。 */
     private void addScheduleCard() {
+        if (remoteMode) {
+            addRemoteBannerCard();
+            return;
+        }
+        remoteBannerTitle = null;
+        remoteBannerSub = null;
         String style = Miuix.getAcStyle(this);
         int fg = scheduleTextColor(style);
         LinearLayout card = Miuix.row(this);
@@ -374,8 +451,82 @@ public class RemoteActivity extends Activity {
         refreshScheduleCard();
     }
 
+    /** 远程横幅卡（占定时卡位置）：远程遥控 · 执行端名 + 连接状态，点击重试/刷新状态。 */
+    private void addRemoteBannerCard() {
+        scheduleSub = null;
+        String style = Miuix.getAcStyle(this);
+        int fg = scheduleTextColor(style);
+        LinearLayout card = Miuix.row(this);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                scheduleGradient(style));
+        bg.setCornerRadius(Miuix.dp(this, 20));
+        int stroke = scheduleStroke(style);
+        if (stroke != 0) bg.setStroke(Miuix.dp(this, 1), stroke);
+        card.setBackground(bg);
+        card.setElevation(Miuix.dp(this, "B".equals(style) ? 0 : ("C".equals(style) ? 1 : 3)));
+        card.setPadding(Miuix.dp(this, 16), Miuix.dp(this, 14), Miuix.dp(this, 14), Miuix.dp(this, 14));
+
+        TextView discText = Miuix.text(this, "远", 18, fg, true);
+        discText.setGravity(Gravity.CENTER);
+        GradientDrawable disc = new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(withAlpha(fg, "C".equals(style) ? 0x26 : 0x33));
+        disc.setStroke(Miuix.dp(this, 1), withAlpha(fg, "C".equals(style) ? 0x80 : 0x59));
+        discText.setBackground(disc);
+        int discSize = Miuix.dp(this, Miuix.isLargeText() ? 50 : 44);
+        card.addView(discText, new LinearLayout.LayoutParams(discSize, discSize));
+
+        LinearLayout texts = Miuix.vbox(this);
+        remoteBannerTitle = Miuix.text(this, "", 16, fg, true);
+        remoteBannerTitle.setSingleLine(true);
+        remoteBannerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(remoteBannerTitle);
+        remoteBannerSub = Miuix.text(this, "", 13, withAlpha(fg, 0xE6), false);
+        remoteBannerSub.setSingleLine(true);
+        remoteBannerSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        remoteBannerSub.setPadding(0, Miuix.dp(this, 5), 0, 0);
+        texts.addView(remoteBannerSub);
+        LinearLayout.LayoutParams textsLp = Miuix.lpWeight();
+        textsLp.leftMargin = Miuix.dp(this, 14);
+        card.addView(texts, textsLp);
+
+        card.addView(Miuix.text(this, "↻", 22, fg, false));
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (remoteBannerSub != null) remoteBannerSub.setText("正在重试连接…");
+                refreshRemoteState(true);
+            }
+        });
+        box.addView(card, Miuix.withTop(this, Miuix.lpMatch(), 14));
+        updateRemoteBanner();
+    }
+
+    private String remoteBannerStatusText() {
+        if (!remoteConnected) return "已断开 · 点这里重试连接";
+        String channel = RemoteClient.lastChannel(executor);
+        return channel.isEmpty()
+                ? "已连接 · 点这里刷新状态"
+                : "已连接 · " + channel + "通道 · 点这里刷新状态";
+    }
+
+    private void updateRemoteBanner() {
+        if (remoteBannerTitle != null) {
+            remoteBannerTitle.setText("远程遥控 · " + executorName());
+        }
+        if (remoteBannerSub != null) remoteBannerSub.setText(remoteBannerStatusText());
+    }
+
+    private void setRemoteConnected(boolean connected) {
+        remoteConnected = connected;
+        updateRemoteBanner();
+    }
+
     /** 重算定时卡副标题（onResume 从定时页返回时调用，不整页重渲染）。 */
     private void refreshScheduleCard() {
+        if (remoteMode) {
+            updateRemoteBanner();
+            return;
+        }
         if (scheduleSub == null || deviceId == null) return;
         scheduleSub.setText(scheduleSummary());
     }
@@ -505,10 +656,13 @@ public class RemoteActivity extends Activity {
         loadError = null;
         emptyState = false;
         scheduleSub = null;
+        remoteBannerTitle = null;
+        remoteBannerSub = null;
         Pal p = currentPal();
         applyPagePal(p);
         box.removeAllViews();
         addHeader(p);
+        if (remoteMode) addScheduleCard();
         box.addView(Miuix.text(this, "正在读取码库配置…", 14, p.sub, false),
                 Miuix.withTop(this, Miuix.lpMatch(), 20));
     }
@@ -518,10 +672,13 @@ public class RemoteActivity extends Activity {
         loadError = t;
         emptyState = false;
         scheduleSub = null;
+        remoteBannerTitle = null;
+        remoteBannerSub = null;
         Pal p = currentPal();
         applyPagePal(p);
         box.removeAllViews();
         addHeader(p);
+        if (remoteMode) addScheduleCard();
         box.addView(Miuix.text(this, "加载失败：" + t, 14, Miuix.RED, false),
                 Miuix.withTop(this, Miuix.lpMatch(), 20));
     }
@@ -532,6 +689,8 @@ public class RemoteActivity extends Activity {
         loadingState = false;
         loadError = null;
         scheduleSub = null;
+        remoteBannerTitle = null;
+        remoteBannerSub = null;
         String style = Miuix.getAcStyle(this);
         Pal p = acPal(style);
         applyPagePal(p);
@@ -1134,6 +1293,7 @@ public class RemoteActivity extends Activity {
 
     private void applyAc(AcState candidate, int functionId) {
         buzz();
+        if (remoteMode) { applyAcRemote(candidate, functionId); return; }
         try {
             if (ir == null || !ir.hasIrEmitter()) throw new IllegalStateException("本机没有红外发射器");
             AcState normalized = acConfig.normalizeState(candidate, functionId);
@@ -1604,6 +1764,7 @@ public class RemoteActivity extends Activity {
 
     private void sendCommand(RemoteCommand cmd) {
         buzz();
+        if (remoteMode) { sendCommandRemote(cmd); return; }
         try {
             if (ir == null || !ir.hasIrEmitter()) throw new IllegalStateException("本机没有红外发射器");
             String code = cmd.getForwardCode();
@@ -1619,6 +1780,269 @@ public class RemoteActivity extends Activity {
         } catch (Throwable t) {
             toast("发送失败：" + t.getMessage());
         }
+    }
+
+    // ---------------- 局域网远程模式 ----------------
+
+    /** 解析入口 remoteDeviceJson 为 dev/deviceId/初始空调状态；失败返回 false。 */
+    private boolean parseRemoteDevice(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            DeviceStore.Device d = new DeviceStore.Device();
+            d.id = o.optString("id", "");
+            if (d.id.isEmpty()) return false;
+            d.name = o.optString("name", "");
+            d.deviceType = o.optInt("deviceType", -1);
+            d.brandId = o.optInt("brandId", -1);
+            d.brandName = o.optString("brandName", "");
+            d.modelId = o.optString("modelId", "");
+            dev = d;
+            deviceId = d.id;
+            initialAcStateJson = o.optJSONObject("acState");
+            remoteExecutorName = executor != null && executor.name != null ? executor.name : "";
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private String executorName() {
+        if (remoteExecutorName != null && !remoteExecutorName.trim().isEmpty()) {
+            return remoteExecutorName.trim();
+        }
+        if (executor != null && executor.name != null && !executor.name.trim().isEmpty()) {
+            return executor.name.trim();
+        }
+        return "执行端";
+    }
+
+    private void enqueueRemote(Runnable r) {
+        try {
+            remoteExec.execute(r);
+        } catch (Throwable ignored) {
+            // 页面已销毁等情况下队列关闭，丢弃即可
+        }
+    }
+
+    /** 远程空调：normalize 后乐观更新，串行发给执行端，成功用回包状态校正。 */
+    private void applyAcRemote(AcState candidate, final int functionId) {
+        if (executor == null) {
+            setRemoteConnected(false);
+            toast("远程发送失败：配对信息已失效");
+            return;
+        }
+        final AcState normalized;
+        try {
+            normalized = acConfig.normalizeState(candidate, functionId);
+        } catch (Throwable t) {
+            toast("远程发送失败：" + remoteErrorText(t));
+            return;
+        }
+        acState = normalized;
+        renderAc();
+        final JSONObject action = acActionJson(normalized);
+        final RemoteStore.Executor e = executor;
+        final String did = deviceId;
+        final int seq = ++remoteAcSeq;
+        enqueueRemote(() -> {
+            try {
+                final JSONObject r = RemoteClient.command(e, did, action, functionId);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (r != null && r.optBoolean("ok", false)) {
+                        setRemoteConnected(true);
+                        // 只有最新一条指令的回包才校正，避免快速连按被旧状态拉回
+                        if (seq == remoteAcSeq) {
+                            JSONObject st = r.optJSONObject("acState");
+                            if (st != null) applyRemoteAcState(st);
+                        }
+                    } else {
+                        setRemoteConnected(false);
+                        if (seq == remoteAcSeq) toast("远程发送失败：" + remoteMessage(r));
+                    }
+                });
+            } catch (final Throwable t) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    setRemoteConnected(false);
+                    if (seq == remoteAcSeq) toast("远程发送失败：" + remoteErrorText(t));
+                });
+            }
+        });
+    }
+
+    /** 远程固定码：只发 keyName，正/反码切换由执行端处理。 */
+    private void sendCommandRemote(final RemoteCommand cmd) {
+        if (executor == null) {
+            setRemoteConnected(false);
+            toast("远程发送失败：配对信息已失效");
+            return;
+        }
+        ActionSpec a = new ActionSpec();
+        a.kind = ActionSpec.FIXED_KEY;
+        a.keyName = cmd.getKey() == null ? "" : cmd.getKey();
+        final JSONObject action = a.toJson();
+        final String label = cmd.getTitle() == null ? cmd.getKey() : cmd.getTitle();
+        final RemoteStore.Executor e = executor;
+        final String did = deviceId;
+        enqueueRemote(() -> {
+            try {
+                final JSONObject r = RemoteClient.command(e, did, action, 0);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (r != null && r.optBoolean("ok", false)) {
+                        setRemoteConnected(true);
+                        toast(label + " 已发送（远程）");
+                    } else {
+                        setRemoteConnected(false);
+                        toast("远程发送失败：" + remoteMessage(r));
+                    }
+                });
+            } catch (final Throwable t) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    setRemoteConnected(false);
+                    toast("远程发送失败：" + remoteErrorText(t));
+                });
+            }
+        });
+    }
+
+    /**
+     * 拉执行端设备列表校正连接状态与空调状态（与指令同一串行队列，不抢序）。
+     * userRetry=true 为横幅点击重试，失败 toast；自动刷新失败只更新横幅。
+     */
+    private void refreshRemoteState(final boolean userRetry) {
+        if (!remoteMode || executor == null) return;
+        final RemoteStore.Executor e = executor;
+        final String did = deviceId;
+        final int seqAtStart = remoteAcSeq;
+        enqueueRemote(() -> {
+            try {
+                final JSONObject r = RemoteClient.devices(e);
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    if (r == null || !r.optBoolean("ok", false)) {
+                        setRemoteConnected(false);
+                        if (userRetry) toast("远程连接失败：" + remoteMessage(r));
+                        return;
+                    }
+                    setRemoteConnected(true);
+                    String name = r.optString("executorName", "");
+                    if (!name.trim().isEmpty() && !name.trim().equals(remoteExecutorName)) {
+                        remoteExecutorName = name.trim();
+                        refreshHeaderText();
+                        updateRemoteBanner();
+                    }
+                    JSONObject found = null;
+                    JSONArray arr = r.optJSONArray("devices");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o != null && did != null && did.equals(o.optString("id", ""))) {
+                                found = o;
+                                break;
+                            }
+                        }
+                    }
+                    if (found == null) {
+                        if (userRetry) toast("执行端已无此设备");
+                        return;
+                    }
+                    JSONObject st = found.optJSONObject("acState");
+                    // 刷新期间用户又操作过则不回滚乐观状态，等指令回包校正
+                    if (st != null && seqAtStart == remoteAcSeq) applyRemoteAcState(st);
+                });
+            } catch (final Throwable t) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    setRemoteConnected(false);
+                    if (userRetry) toast("远程连接失败：" + remoteErrorText(t));
+                });
+            }
+        });
+    }
+
+    /** 用执行端状态校正本地面板：码库未加载完先存快照，加载时取用；不同才重渲染。 */
+    private void applyRemoteAcState(JSONObject st) {
+        if (st == null) return;
+        initialAcStateJson = st;
+        if (acConfig == null || acState == null) return;
+        AcState s = acStateFromJson(st);
+        if (s != null && !sameAcState(s, acState)) {
+            acState = s;
+            renderAc();
+        }
+    }
+
+    /** acState JSON {power,mode,temp,fan,wind,extras} 转 AcState，缺省值取型号初始状态。 */
+    private AcState acStateFromJson(JSONObject o) {
+        if (o == null) return null;
+        AcState base = acConfig != null ? acConfig.createInitialState() : null;
+        Map<Integer, Integer> extras = new LinkedHashMap<>();
+        if (base != null) extras.putAll(base.getExtraStates());
+        JSONObject ex = o.optJSONObject("extras");
+        if (ex != null) {
+            Iterator<String> it = ex.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                try {
+                    extras.put(Integer.parseInt(k), ex.optInt(k, 0));
+                } catch (Throwable ignored) {}
+            }
+        }
+        return new AcState(
+                o.optInt("power", base != null ? base.getPower() : 1),
+                o.optInt("mode", base != null ? base.getMode() : 0),
+                o.optInt("temp", base != null ? base.getTemperature() : 26),
+                o.optInt("fan", base != null ? base.getFanSpeed() : 0),
+                o.optInt("wind", base != null ? base.getWindDirection() : 0),
+                extras);
+    }
+
+    private boolean sameAcState(AcState a, AcState b) {
+        return a.getPower() == b.getPower()
+                && a.getMode() == b.getMode()
+                && a.getTemperature() == b.getTemperature()
+                && a.getFanSpeed() == b.getFanSpeed()
+                && a.getWindDirection() == b.getWindDirection()
+                && a.getExtraStates().equals(b.getExtraStates());
+    }
+
+    /** 空调完整状态 action（kind=0），结构复用 ActionSpec.toJson()。 */
+    private JSONObject acActionJson(AcState s) {
+        ActionSpec a = new ActionSpec();
+        a.kind = ActionSpec.AC_STATE;
+        a.power = s.getPower();
+        a.mode = s.getMode();
+        a.temp = s.getTemperature();
+        a.fan = s.getFanSpeed();
+        a.wind = s.getWindDirection();
+        JSONObject ex = new JSONObject();
+        try {
+            for (Map.Entry<Integer, Integer> en : s.getExtraStates().entrySet()) {
+                ex.put(String.valueOf(en.getKey()), en.getValue().intValue());
+            }
+        } catch (Throwable ignored) {}
+        a.extras = ex;
+        return a.toJson();
+    }
+
+    private String remoteMessage(JSONObject r) {
+        String m = r == null ? "" : r.optString("message", "");
+        return m == null || m.trim().isEmpty() ? "执行端返回失败" : m.trim();
+    }
+
+    private String remoteErrorText(Throwable t) {
+        String m = t == null ? null : t.getMessage();
+        String base = m == null || m.trim().isEmpty() ? "连接失败" : m.trim();
+        if (t instanceof RemoteClient.RemoteException) {
+            int status = ((RemoteClient.RemoteException) t).status;
+            if (status > 0 && !base.contains(String.valueOf(status))) {
+                base += "（" + status + "）";
+            }
+        }
+        return base;
     }
 
     // ---------------- 配色（合并主题：flat / glass / gauge / warm） ----------------
@@ -2079,6 +2503,7 @@ public class RemoteActivity extends Activity {
     }
 
     private void openDrawer() {
+        if (remoteMode) return; // 远程模式抽屉不可达（左按钮已改返回、手势已禁用）
         rebuildDrawerList();
         drawerOpen = true;
         drawerOverlay.setVisibility(View.VISIBLE);
@@ -2128,6 +2553,7 @@ public class RemoteActivity extends Activity {
         }
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (remoteMode) return false; // 远程模式禁用左边缘横滑打开抽屉
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = event.getX();

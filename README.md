@@ -6,7 +6,7 @@
 
 - 应用名：**时控红外遥控**（TimeIR Remote，原名「万能遥控·独立版」）
 - 作者：**CHERWIN**
-- 当前版本：**v1.7.4**
+- 当前版本：**v1.9.2**
 - 仓库：[CHERWING/TimeIR_Remote](https://github.com/CHERWING/TimeIR_Remote)
 - 定位：免 Root、不依赖 LSPosed、不依赖原厂遥控 App 的独立红外遥控器，核心是**定时自动发射红外**
 
@@ -24,9 +24,9 @@
 | :---: | :---: | :---: | :---: |
 | <img src="docs/screenshots/ac-flat.png" width="200"> | <img src="docs/screenshots/ac-glass.png" width="200"> | <img src="docs/screenshots/ac-gauge.png" width="200"> | <img src="docs/screenshots/ac-warm.png" width="200"> |
 
-| 定时任务 | 设置 |
-| :---: | :---: |
-| <img src="docs/screenshots/schedule.png" width="200"> | <img src="docs/screenshots/settings.png" width="200"> |
+| 定时任务 | 设置 | 远程遥控 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/schedule.png" width="200"> | <img src="docs/screenshots/settings.png" width="200"> | <img src="docs/screenshots/remote.png" width="200"> |
 
 ## 功能
 
@@ -44,6 +44,9 @@
 - **定时执行日志**：记录每次闹钟触发与发送结果，排障不用连电脑。
 - **在线升级**：设置里检查更新，直接从 GitHub Release 下载新版 APK 安装。
 - **权限检查**：设置页置顶入口带状态小标（全部正常 / N 项待处理），点进逐项真实检测精确闹钟、电池优化白名单、红外发射器、通知权限与自启动/省电设置，未开启项点按直达对应系统设置页，返回自动刷新；免 Root。
+- **远程遥控（局域网 + 云端双通道）**：另一台设备下发指令，本机执行发红外。执行端（放被控设备旁边的手机）在设置 →「远程遥控」开启远程服务（前台常驻、开机自启恢复），控制端同 WiFi 下自动发现或手动输入 IP，输 6 位配对码配对后即可远程遥控执行端的全部设备（空调状态同步、操作回执校正、断线提示重试），也可只读查看执行端定时任务。控制端本机无红外、无设备也能用。
+- **云端远程（二期）**：人在外面、不在同一 WiFi 也能控。执行端开启远程服务后自动经 wss 中继（无默认中继，需在远程页高级设置填写自建/Worker 中继地址，如 `wss://relay.example.com/ws`，换成你自己的域名；自建中继见 [server/README.md](server/README.md)、Cloudflare Worker 中继见 [server/cloudflare/README.md](server/cloudflare/README.md)）保持长连接，页面显示云端 ID（`XXXX-XXXX-XX`，可复制）与云端状态；控制端「添加远程设备 → 云端添加」输入云端 ID + 同一 6 位配对码即可配对。已配对执行端记录通道（局域网/云端/双通道，局域网配对过的自动获得云端 ID 形成双通道），列表与遥控页横幅标明当前通道。
+- **远程低延迟 + 主备中继（v1.9.2）**：记住每台执行端上次成功通道直连（不在同一网段直走云端，不再先试局域网等超时；局域网连接超时缩至 800ms，回到同一 WiFi 后进列表/遥控页异步探测自动切回局域网）；控制端云端长连接复用（auth 后常驻、连续按键不重复建连，云端单指令目标 1 秒内）。中继分主/备：备地址可填 Worker/自建中继，执行端双连主备、控制端用当前选中（可手动切换），自动故障转移开启时当前中继连不上自动切另一中继。
 
 ## 码库来源与致谢
 
@@ -59,7 +62,16 @@
 3. 「＋ 添加设备」选类型/品牌后逐个匹配，或手动选型号；也可以在设置里「导入增强模块 JSON」从增强模块导出的文件快速导入空调设备与排程。
 4. 打开 App 直达上次遥控页：空调为状态型面板，其它为固定码面板；顶部橙色「定时任务」卡片进入排程，侧边抽屉切换/添加设备，右上角齿轮进设置。
 5. **无人值守提醒**：定时执行时把手机放在被控设备附近、中间无遮挡；多数手机的红外发射器在背面，背面朝上放置信号更稳。定时列表页顶部有插画提醒卡（可关闭），权限检查页底部有常驻简版。
-6. 排障：设置 →「定时执行日志」看闹钟是否触发与发送结果；也可用 `adb logcat -s Standalone` 查看 `ac send` 等日志。
+6. **局域网远程遥控**：执行端手机设置 →「远程遥控」→ 开启远程服务，记下页面显示的 IP 与 6 位配对码；控制端手机同 WiFi 下设置 →「远程遥控」→「添加远程设备」，自动发现点选或手动输入执行端 IP，输入配对码完成配对；之后点已配对执行端 → 选设备即可远程遥控（顶栏标明「远程 · 执行端名称」）。执行端请放被控设备附近、背面朝上，并按权限检查页提示开自启动与电池白名单保活。
+7. **云端远程遥控**：执行端开启远程服务后，远程页显示云端状态（已连接/重连中）与云端 ID，点「复制」发给控制端；控制端不在同一 WiFi 时，设置 →「远程遥控」→「添加远程设备」→「云端添加」，输入云端 ID + 执行端同一 6 位配对码完成配对。之后同局域网一样点执行端选设备遥控：记住上次成功通道直连，同一 WiFi 走局域网、不在同一网络直走云端（回到同一 WiFi 后进远程页/遥控页会自动探测切回局域网），列表徽标与遥控页横幅会标明当前通道。**主备中继**：远程页「高级设置」可填主中继（如自建 `wss://relay.example.com/ws`，示例域名换成你自己的）与备中继（如 Worker 域名 `wss://relay2.example.com/ws` 或 `workers.dev` 地址，部署见 [server/cloudflare/README.md](server/cloudflare/README.md)；自建见 [server/README.md](server/README.md)），并选择当前使用主/备、开关自动故障转移。执行端同时连接主备两个中继（远程页分别显示连接状态），控制端连当前选中的一个；当前中继连不上且自动故障转移开启时，控制端自动切另一中继重试并把当前选中随之切换（已发出的指令不会重发，避免重复发码）。两台手机请填相同的主备地址。
+8. 排障：设置 →「定时执行日志」看闹钟是否触发与发送结果（云端指令日志来源标记「远程·云端」）；也可用 `adb logcat -s Standalone` 查看 `ac send` 等日志。
+
+### 远程遥控安全说明
+
+- 局域网通道走明文 HTTP（端口 8765），靠 6 位配对码配对 + 随机 token 校验指令，配对失败有限流。**仅在可信局域网（自家/店里 WiFi）使用**，不要把端口映射到公网；公共 WiFi 下不要开启远程服务。
+- 云端通道走 **wss（TLS）加密**连接中继，配对码与 token 不明文过网；**token 校验在执行端本机完成**，中继只按云端 ID 转发帧、不保存指令、不做业务判断。云端 ID 相当于地址、不是密码，真正的凭证是配对后发放的随机 token，不要把配对码发给无关的人。
+- 配对码两通道共用，可随时刷新（只影响新配对）；已配对控制端可在执行端页面逐个删除撤销，删除后局域网与云端同时失效。
+- 自建中继请走 wss 并妥善保管服务器；明文 `ws://` 仅建议局域网内自建测试使用。主备两个中继信任级别相同（都只转发帧），备中继同样请用 wss 并保管好部署账号。
 
 ## 在线升级与发版
 
@@ -70,10 +82,12 @@
 
 手动编译链（无需 Gradle）：
 
+签名密码不写进脚本/仓库，构建时用环境变量 `KS_PASS` 传入（签名 keystore 放 `.keystore/standalone.jks`，已被 .gitignore 排除、切勿入库；首次构建若 keystore 不存在，脚本会用该密码新建）：
+
 ```bash
-bash build-apk.sh
+KS_PASS=<你的签名密码> bash build-apk.sh
 # 指定版本与产物名：
-VER=1.7.4 VC=<递增的versionCode> OUT=时控红外遥控-v1.7.4.apk bash build-apk.sh
+KS_PASS=<你的签名密码> VER=1.9.2 VC=<递增的versionCode> OUT=时控红外遥控-v1.9.2.apk bash build-apk.sh
 ```
 
 工具链路径默认按 Termux 环境，可用环境变量覆盖：
@@ -85,6 +99,7 @@ VER=1.7.4 VC=<递增的versionCode> OUT=时控红外遥控-v1.7.4.apk bash build
 | `D8` / `AS` | d8.jar / apksigner.jar | `$HOME/build/` |
 | `AAPT_DIR` / `AAPT` | aapt 与库目录 | `$HOME/tmp/aaptx/...` |
 | `GSON` / `LUAJ` | 第三方 jar | `libs/gson-2.11.0.jar` / `libs/luaj-jme-3.0.1.jar` |
+| `KS_PASS` | 签名密码（必填，环境变量传入，勿写进脚本） | 无 |
 | `VER` / `VC` | 版本名 / 版本号 | 脚本内默认值，发版时用环境变量覆盖 |
 | `OUT` | 产物 APK 文件名 | 按 `VER` 生成 |
 
@@ -145,9 +160,13 @@ app/src/main/java/com/cherwin/miremotecontrol/Standalone/
 │             DeviceDefinition / BrandDefinition / RemoteKeyLabels
 ├── data/     DeviceStore / StateStore / ScheduleStore / Rule / ActionSpec / ImportHelper / RunLog / CatalogLoader
 ├── sched/    Occurrences / AlarmScheduler / AlarmReceiver / BootReceiver / IrTxService
-└── ui/       MainActivity / AddDeviceActivity / MatchActivity / RemoteActivity / ScheduleActivity /
-              ImportActivity / LogActivity / SettingsActivity / Miuix
+├── remote/   RemoteStore / RemoteCore（双通道共用处理）/ RemoteServer（局域网 HTTP）/
+│             CloudExecutor（云端 WS 长连接）/ WsClient（手写 RFC6455）/ RemoteClient（双通道传输）/
+│             RemoteService
+└── ui/       MainActivity / AddDeviceActivity / MatchActivity / RemoteActivity / RemoteHubActivity /
+              ScheduleActivity / ImportActivity / LogActivity / SettingsActivity / Miuix
 app/src/main/assets/      全量码库（56MB / 9043 文件）
+server/                   云端中继（自建说明见 server/README.md，Worker 版见 server/cloudflare/README.md）
 ```
 
 ## 当前未实现 / 限制
@@ -158,6 +177,17 @@ app/src/main/assets/      全量码库（56MB / 9043 文件）
 - 定时触发逻辑未做重复/冲突提示（仅在执行日志记录）。
 
 ## 变更记录
+
+### v1.9.2
+- **远程延迟优化**：修复云端指令约 5 秒延迟——原先双通道每次先试局域网等 4 秒连接超时才切云端、且云端每条指令短连接（TLS+WS+auth）。现记住每台执行端上次成功通道直连（落盘，重启不丢），本机与执行端不同 /24 网段时跳过局域网直走云端，局域网连接超时缩至 800ms（读超时不变，已发出指令读超时仍不重发防重复发码）；局域网重新探测只在进远程列表页/遥控页时异步做，回到同一 WiFi 自动切回局域网。控制端云端改长连接复用：按执行端+中继单例连接池，auth 后常驻、reqId 多路复用、心跳保活、断线下次请求自动重连，进遥控页预热连接，连续按键不重复建连，云端单指令目标 1 秒内。连接 URL 带 `?executorId=` 查询参数（兼容自建 relay.py，Worker 中继按此路由）。
+- **Worker 中继**：新增 Cloudflare Worker 版中继（部署与说明见 [server/cloudflare/README.md](server/cloudflare/README.md)），可作备中继（或主中继）使用，与自建 relay.py 帧协议一致。
+- **主备中继切换**：远程页高级设置分主/备中继地址（无默认中继，主/备均由用户填写 Worker/自建地址，旧单中继设置自动迁移为主地址、已保存地址保留）、当前使用中继手动切换、自动故障转移开关（默认开）。执行端双连主备（两路共用配对/指令处理，远程页分别显示主备连接状态），控制端连当前选中；当前中继在连接/auth 阶段失败或执行端不在该中继时自动切另一中继重试并切换当前选中，已发出的指令超时/断线不换中继重发。
+
+### v1.9.0
+- **云端远程遥控（二期）**：执行端开启远程服务后自动经 wss 中继（无默认中继，远程页高级设置填写自建/Worker 地址、自建见 `server/README.md`）维持 WS 长连接（手写 RFC6455 客户端、断线指数退避重连、心跳保活），远程页显示云端 ID（`XXXX-XXXX-XX` 可复制）与云端状态；控制端新增「云端添加」（云端 ID + 同一 6 位配对码，配对成功重连 auth 验证）。已配对执行端记录通道（局域网/云端/双通道，局域网配对响应带云端 ID 自动形成双通道），传输优先局域网 HTTP、失败自动切云端 WS，列表徽标与遥控页横幅标明当前通道，在线状态结合局域网 ping 与云端 auth。两通道共用配对码/配对表/token 校验与发码处理层，云端指令日志来源标记「远程·云端」；中继只转发、token 校验在执行端。
+
+### v1.8.0
+- **局域网远程遥控（一期）**：设置新增「远程遥控」页。执行端开关开启远程服务（前台服务常驻通知含停止动作、NSD 广播 `_timeir._tcp`、HTTP 服务端口 8765、开机自启恢复），显示本机 IP 与 6 位配对码（可刷新），已配对控制端可查看/撤销；控制端 NSD 自动发现或手动输入 IP，配对码配对（失败限流，token 随机 32 字节），已配对执行端在线状态探测，点进设备列表远程遥控——复用现有遥控面板四样式，空调状态以执行端同步为准、乐观更新+回执校正，横幅标明远程与连接状态、断线可重试；执行端复用定时发码路径，执行日志标记「远程」来源；定时任务只读同步查看。权限检查页新增「远程服务保活」项。明文 HTTP 仅限可信局域网，云端二期走 wss+签名。
 
 ### v1.7.4
 - **无人值守提醒**：定时列表页顶部新增插画提醒卡（设备—红外波纹—手机背面示意，程序化绘制，配色随五主题），文案提醒无人值守时手机放被控设备附近、中间无遮挡、背面朝上；右上角可关闭，关闭后不再显示。新建/编辑定时页底部加简版提醒一行，权限检查页底部常驻简版提醒。

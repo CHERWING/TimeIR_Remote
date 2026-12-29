@@ -1,5 +1,7 @@
 # 时控红外遥控 TimeIR Remote
 
+**中文** | [English](README.en.md)
+
 [![Release](https://img.shields.io/github/v/release/CHERWING/TimeIR_Remote)](https://github.com/CHERWING/TimeIR_Remote/releases) [![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-green)]() [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)]()
 
 > 能设定时任务的红外遥控：定时/时段自动发射，锁屏重启仍执行。
